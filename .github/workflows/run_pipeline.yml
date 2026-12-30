@@ -17,9 +17,10 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
+      - run: "[ -f data/tn_weather_2024_2026.parquet ] || python backfill_3yr.py"
       - run: python pipeline.py
       - run: |
           git config --local user.email "github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
-          git add data/*.json
+          git add data/*.json data/*.parquet
           git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update TN HRI signals & WBGT" && git push)
