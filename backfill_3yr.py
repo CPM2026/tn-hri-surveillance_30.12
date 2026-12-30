@@ -8,7 +8,7 @@ os.makedirs("data", exist_ok=True)
 
 def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-27"):
     all_rows = []
-    base = "https://open-meteo.com" + "/v1/archive"
+    base = "https://archive-api." + "https://open-meteo.com"
     for dist, info in TN_DISTRICTS.items():
         params = {
             "latitude": info["lat"],
