@@ -33,7 +33,7 @@ def load_3yr_stats():
 def fetch_tn_weather_4day():
     hist_stats = load_3yr_stats()
     weather_records = []
-    base_forecast = "https://open-meteo.com" + "/v1/forecast"
+    base_forecast = "https://api." + "https://open-meteo.com"
     for dist, info in TN_DISTRICTS.items():
         params = {
             "latitude": info["lat"],
