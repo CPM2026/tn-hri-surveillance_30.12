@@ -8,15 +8,18 @@ os.makedirs("data", exist_ok=True)
 
 def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-27"):
     all_rows = []
+    base = "https://open-meteo.com" + "/v1/archive"
     for dist, info in TN_DISTRICTS.items():
-        url = (
-            f"https://open-meteo.com{info['lat']}&longitude={info['lon']}"
-            f"&start_date={start_date}&end_date={end_date}"
-            "&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean"
-            "&timezone=Asia%2FKolkata"
-        )
+        params = {
+            "latitude": info["lat"],
+            "longitude": info["lon"],
+            "start_date": start_date,
+            "end_date": end_date,
+            "daily": "temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean",
+            "timezone": "Asia/Kolkata"
+        }
         try:
-            resp = requests.get(url, timeout=20)
+            resp = requests.get(base, params=params, timeout=20)
             resp.raise_for_status()
             daily = resp.json().get("daily", {})
             dates = daily.get("time", [])
@@ -45,16 +48,16 @@ def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-27"):
                     "threshold_breach": int(tx >= info["threshold"] or wbgt >= 30.0),
                     "warm_night": int(tn >= 28.0)
                 })
-            time.sleep(0.3)
+            time.sleep(0.35)
         except Exception as e:
             print(f"Error fetching {dist}: {e}")
 
     if not all_rows:
-        raise RuntimeError("No historical rows fetched from Open-Meteo Archive API.")
+        raise RuntimeError("No rows fetched from Open-Meteo Archive API.")
 
     df = pd.DataFrame(all_rows)
     df.to_parquet("data/tn_weather_2024_2026.parquet", index=False)
-    print(f"Successfully saved {len(df)} rows to data/tn_weather_2024_2026.parquet")
+    print(f"Saved {len(df)} district-day rows to data/tn_weather_2024_2026.parquet")
 
 if __name__ == "__main__":
     build_3yr_baseline()
