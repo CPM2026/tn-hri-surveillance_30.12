@@ -1,0 +1,8 @@
+streamlit
+pandas
+requests
+feedparser
+deep-translator
+scikit-learn
+networkx
+plotly
