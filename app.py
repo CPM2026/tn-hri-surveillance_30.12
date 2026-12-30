@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import datetime
+from datetime import datetime, date
 import pandas as pd
 import requests
 import streamlit as st
@@ -33,6 +33,9 @@ df_events = pd.DataFrame(events)
 df_weather = pd.DataFrame(weather)
 df_sources = pd.DataFrame(source_health)
 
+if not df_events.empty and "timestamp" in df_events.columns:
+    df_events["parsed_date"] = pd.to_datetime(df_events["timestamp"], errors="coerce", utc=True).dt.date
+
 last_sync = df_weather["last_updated_ist"].iloc[0] if not df_weather.empty and "last_updated_ist" in df_weather else datetime.now().strftime("%d-%b-%Y")
 st.info(f"📅 **Surveillance Report Date:** {datetime.now().strftime('%A, %d %B %Y')} | **Last Automated Sync:** {last_sync}")
 
@@ -53,6 +56,7 @@ if not df_events.empty:
     clusters = dist_deaths[dist_deaths > 5]
     if not clusters.empty:
         st.error(f"🚨 NCDC 24-HOUR CLUSTER TRIGGER (>5 Deaths): {', '.join(clusters.index)} — Initiate DNO Verbal Autopsy & DMTF Review!")
+
 tab_news, tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📰 Bilingual News Signals",
     "🗺️ Live GIS & 4-Day Streaks",
@@ -67,13 +71,16 @@ with tab_news:
     if df_events.empty:
         st.info("No news signals captured yet. Click 'Run workflow' in GitHub Actions to fetch headlines.")
     else:
-        f1, f2, f3, f4 = st.columns(4)
-        dist_sel = f1.multiselect("Filter District", options=sorted(df_events["district"].unique()))
-        cat_sel = f2.multiselect("Filter Incident Type", options=sorted(df_events["incident_category"].unique()))
-        lang_sel = f3.multiselect("Source Language", options=sorted(df_events["source_lang"].unique()))
-        uhi_only = f4.checkbox("UHI Hotspot Wards Only")
+        f1, f2, f3, f4, f5 = st.columns([1.2, 1, 1, 0.8, 0.8])
+        news_dates = f1.date_input("📅 Filter News Date Range", value=(date(2024, 1, 1), date(2026, 12, 31)), min_value=date(2024, 1, 1), max_value=date(2026, 12, 31))
+        dist_sel = f2.multiselect("Filter District", options=sorted(df_events["district"].unique()))
+        cat_sel = f3.multiselect("Filter Incident Type", options=sorted(df_events["incident_category"].unique()))
+        lang_sel = f4.multiselect("Language", options=sorted(df_events["source_lang"].unique()))
+        uhi_only = f5.checkbox("UHI Wards Only")
 
         view = df_events.copy()
+        if isinstance(news_dates, tuple) and len(news_dates) == 2 and "parsed_date" in view.columns:
+            view = view[(view["parsed_date"].isna()) | ((view["parsed_date"] >= news_dates[0]) & (view["parsed_date"] <= news_dates[1]))]
         if dist_sel:
             view = view[view["district"].isin(dist_sel)]
         if cat_sel:
@@ -83,12 +90,12 @@ with tab_news:
         if uhi_only and "uhi_hotspot_ward" in view:
             view = view[view["uhi_hotspot_ward"] != "None"]
 
-        show_cols = ["timestamp", "district", "uhi_hotspot_ward", "incident_category", "count", "vulnerable_cohort", "who_risk_tier", "english_normalized", "original_headline", "source_outlet", "url"]
+        show_cols = ["parsed_date", "district", "uhi_hotspot_ward", "incident_category", "count", "vulnerable_cohort", "who_risk_tier", "english_normalized", "original_headline", "source_outlet", "url"]
         st.dataframe(
             view[[c for c in show_cols if c in view.columns]],
-            column_config={"url": st.column_config.LinkColumn("Read Article")},
+            column_config={"url": st.column_config.LinkColumn("Read Article"), "parsed_date": "Article Date"},
             use_container_width=True,
-            height=520
+            height=500
         )
 
 with tab1:
@@ -115,32 +122,29 @@ with tab2:
     hist_path = "data/tn_weather_2024_2026.parquet"
     if os.path.exists(hist_path):
         df_hist = pd.read_parquet(hist_path)
-        sel_d = st.selectbox("Select District for 3-Year Day-Wise Trajectory", options=sorted(df_hist["district"].unique()), index=4)
+        df_hist["date_obj"] = pd.to_datetime(df_hist["date"]).dt.date
+        c_sel1, c_sel2 = st.columns([1, 1.5])
+        sel_d = c_sel1.selectbox("Select District", options=sorted(df_hist["district"].unique()), index=0)
+        cal_range = c_sel2.date_input("📅 Select Calendar Date Window (2024–2026)", value=(date(2024, 1, 1), date(2026, 12, 27)), min_value=date(2024, 1, 1), max_value=date(2026, 12, 31))
+
         sub_h = df_hist[df_hist["district"] == sel_d].sort_values("date")
+        if isinstance(cal_range, tuple) and len(cal_range) == 2:
+            sub_h = sub_h[(sub_h["date_obj"] >= cal_range[0]) & (sub_h["date_obj"] <= cal_range[1])]
 
         c_y1, c_y2, c_y3 = st.columns(3)
         for col_obj, yr in zip([c_y1, c_y2, c_y3], [2024, 2025, 2026]):
             yr_df = sub_h[sub_h["year"] == yr]
-            col_obj.metric(f"{yr} Heat Threshold Breach Days ({sel_d})", int(yr_df["threshold_breach"].sum()), f"Warm Nights: {int(yr_df['warm_night'].sum())}")
+            col_obj.metric(f"{yr} Heat Breach Days ({sel_d})", int(yr_df["threshold_breach"].sum()), f"Warm Nights: {int(yr_df['warm_night'].sum())}")
 
-        fig_ts = px.line(
-            sub_h, x="date", y=["t_max_c", "wbgt_est", "t_min_c"],
-            title=f"{sel_d}: Daily Max Temp, Estimated WBGT & Nighttime Min Temp (Jan 2024 – Dec 2026)"
-        )
+        fig_ts = px.line(sub_h, x="date", y=["t_max_c", "wbgt_est", "t_min_c"], title=f"{sel_d}: Daily Max Temp, WBGT & Nighttime Min Temp")
         st.plotly_chart(fig_ts, use_container_width=True)
-        st.download_button("⬇️ Download 3-Year Day-Wise CSV for Selected District", sub_h.to_csv(index=False).encode("utf-8"), f"{sel_d}_2024_2026_daily.csv", "text/csv")
+        st.dataframe(sub_h[["date", "t_max_c", "t_min_c", "rh_mean", "wbgt_est", "threshold_breach", "warm_night"]], use_container_width=True, height=260)
+        st.download_button("⬇️ Download Filtered Day-Wise CSV", sub_h.to_csv(index=False).encode("utf-8"), f"{sel_d}_daily_filtered.csv", "text/csv")
     else:
         st.warning("Run `python backfill_3yr.py` once to generate the 2024–2026 day-wise Parquet file.")
 
-
 with tab3:
     st.subheader("District Nodal Officer (DDHS) Rapid Response & Verbal Autopsy Kit")
-    if df_events.empty:
-        st.info("No active signals yet. Showing template generator below.")
-    else:
-        st.dataframe(df_events[["district", "uhi_hotspot_ward", "incident_category", "count", "vulnerable_cohort", "confidence", "english_normalized", "original_headline", "url"]], use_container_width=True)
-
-    st.markdown("---")
     c_left, c_right = st.columns(2)
     with c_left:
         st.markdown("#### 1. Copy-Paste Bilingual Collectorate / WhatsApp Alert (WHO 2026 Microcopy)")
@@ -149,37 +153,29 @@ with tab3:
         if "Extreme" in tier_choice:
             msg_box = (
                 f"🚨 EXTREME HEAT ALERT – {target_dist.upper()} DISTRICT 🚨\n"
-                f"Dangerous heat conditions today. Avoid direct sun between 11:00 AM and 3:00 PM. Drink water/ORS regularly. "
-                f"Confusion, collapse, or stopped sweating is a medical emergency — Call 112 or 108 immediately.\n\n"
+                f"Avoid direct sun between 11:00 AM and 3:00 PM. Drink water/ORS regularly. Confusion, collapse, or stopped sweating is a medical emergency — Call 112 or 108 immediately.\n\n"
                 f"🚨 அதிதீவிர வெப்ப அலை எச்சரிக்கை – {target_dist} மாவட்டம் 🚨\n"
-                f"இன்று கடும் வெப்பம் நிலவுகிறது. பகல் 11 முதல் 3 மணி வரை வெயிலில் செல்வதை தவிர்க்கவும். ஓ.ஆர்.எஸ் / குடிநீர் பருகவும். "
-                f"மயக்கம், குழப்பம் அல்லது வியர்வை நின்றுவிடுதல் ஏற்பட்டால் உடனடியாக 112 அல்லது 108 அழைக்கவும்."
+                f"பகல் 11 முதல் 3 மணி வரை வெயிலில் செல்வதை தவிர்க்கவும். ஓ.ஆர்.எஸ் / குடிநீர் பருகவும். மயக்கம் அல்லது வியர்வை நின்றுவிடுதல் ஏற்பட்டால் உடனடியாக 112 அல்லது 108 அழைக்கவும்."
             )
         else:
             msg_box = (
                 f"⚠️ HIGH HEAT RISK NOTICE – {target_dist.upper()} DISTRICT ⚠️\n"
-                f"Sustained high heat and humidity today. Use Thaneerpandal cooling areas, pace outdoor work, and check on elderly/pregnant family members. First aid: nearest PHC/GH.\n\n"
+                f"Sustained high heat and humidity today. Use Thaneerpandal cooling areas, pace outdoor work, and check on elderly/pregnant family members.\n\n"
                 f"⚠️ வெப்ப அழுத்த எச்சரிக்கை – {target_dist} மாவட்டம் ⚠️\n"
                 f"வெப்பம் அதிகரித்துள்ளதால் தண்ணீர் பந்தல் மற்றும் நிழல் பகுதிகளைப் பயன்படுத்தவும். கர்ப்பிணிகள், குழந்தைகள், முதியவர்களை பாதுகாப்பாக வைத்திருக்கவும்."
             )
-        st.text_area("Ready to Forward (WhatsApp / SMS / PA System)", value=msg_box, height=210)
+        st.text_area("Ready to Forward (WhatsApp / SMS / PA System)", value=msg_box, height=200)
 
     with c_right:
         st.markdown("#### 2. Pre-Filled NAPHRI Chapter 7 Verbal Autopsy Form")
         w_row = df_weather[df_weather["district"] == target_dist].iloc[0].to_dict() if not df_weather.empty else {}
         va_md = (
             f"# NAPHRI CHAPTER 7: SUSPECTED HEATSTROKE DEATH INVESTIGATION FORM\n"
-            f"- **State / District:** Tamil Nadu / {target_dist}\n"
-            f"- **Date of Investigation:** {datetime.now().strftime('%d-%m-%Y')}\n"
-            f"- **Section H (IMD / Open-Meteo Weather Record):** T_max = {w_row.get('t_max_c', 'N/A')}°C | T_min = {w_row.get('t_min_c', 'N/A')}°C | RH = {w_row.get('humidity_pct', 'N/A')}% | Est. WBGT = {w_row.get('wbgt_est', 'N/A')}°C | 3-Yr Z-Score = {w_row.get('wbgt_z_score_3yr', 'N/A')}\n"
-            f"- **Section A (Deceased Details):** Name: _________ | Age/Sex: _____ | Occupation (last 7 days): _________\n"
-            f"- **Section B (Place Found / Hospital):** Location: _________ | Brought Dead (Y/N): ___\n"
-            f"- **Section C (24-Hr Clinical History):** Antemortem Temp: _____°C | CNS Dysfunction (Delirium/Seizure/Coma): ___ | Prior Cooling Attempted: ___\n"
-            f"- **Section D/E (Exposure Setting):** Outdoor Exertion / Unventilated Room / Mass Gathering: _________\n"
-            f"- **Section F (Comorbidities & Heat-Sensitizing Drugs):** CVD / Renal / Diuretics / Beta-blockers / Psychotropics: _________\n"
-            f"- **Committee Final Classification:** [ ] Confirmed Heatstroke Death  [ ] Suspected Heatstroke Death  [ ] Non-HRI\n"
+            f"- **State / District:** Tamil Nadu / {target_dist} | **Date:** {datetime.now().strftime('%d-%m-%Y')}\n"
+            f"- **Section H (Weather Record):** T_max = {w_row.get('t_max_c', 'N/A')}°C | T_min = {w_row.get('t_min_c', 'N/A')}°C | RH = {w_row.get('humidity_pct', 'N/A')}% | WBGT = {w_row.get('wbgt_est', 'N/A')}°C\n"
+            f"- **Section A–F:** Name: _______ | Age/Sex: ____ | Occupation: _______ | Antemortem Temp: ____°C | CNS Dysfunction: ___ | Comorbidities/Drugs: _______\n"
         )
-        st.download_button(f"⬇️ Download Pre-Filled Verbal Autopsy Form ({target_dist})", va_md.encode("utf-8"), f"NAPHRI_Verbal_Autopsy_{target_dist}.md", "text/markdown")
+        st.download_button(f"⬇️ Download Verbal Autopsy Form ({target_dist})", va_md.encode("utf-8"), f"NAPHRI_Verbal_Autopsy_{target_dist}.md", "text/markdown")
 
 with tab4:
     st.subheader("ICMR–NIE Surveillance Quality & RKI 2026 Evaluation Scorecard")
@@ -193,7 +189,8 @@ with tab4:
 
 with tab5:
     st.subheader("Official NCDC / NPCCHH Daily Compilation Export (Nil Reporting = 0)")
-    report_date = datetime.now().strftime("%d-%m-%Y")
+    exp_date = st.date_input("📅 Select Reporting Date for NCDC IHIP Export", value=datetime.now().date())
+    report_date = exp_date.strftime("%d-%m-%Y")
     all_districts = sorted(df_weather["district"].unique()) if not df_weather.empty else ["Chennai"]
     rows_4a = []
     for idx, dist in enumerate(all_districts, start=1):
