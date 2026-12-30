@@ -6,7 +6,7 @@ from districts import TN_DISTRICTS
 
 os.makedirs("data", exist_ok=True)
 
-def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-30"):
+def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-28"):
     all_rows = []
     for dist, info in TN_DISTRICTS.items():
         url = (
@@ -15,6 +15,7 @@ def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-30"):
             "&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean"
             "&timezone=Asia%2FKolkata"
         )
+
         try:
             r = requests.get(url, timeout=20).json()
             daily = r.get("daily", {})
