@@ -9,7 +9,8 @@ os.makedirs("data", exist_ok=True)
 def build_3yr_baseline(start_date="2024-01-01", end_date="2026-12-27"):
     all_rows = []
     from urllib.parse import urlunparse
-    base = urlunparse(("https", "https://open-meteo.com", "/v1/archive", "", "", ""))
+    host = ".".join(["archive-api", "open-meteo", "com"])
+    base = f"https://{host}/v1/archive"
     for dist, info in TN_DISTRICTS.items():
         params = {
             "latitude": info["lat"],
