@@ -27,4 +27,7 @@ jobs:
           git config --local user.email "github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
           git add data/
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update TN HRI signals & WBGT [$RUN_DATE]" && git pull --rebase && git push)
+          git config --local user.name "github-actions[bot]"
+          git add data/
           git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update TN HRI signals & WBGT [$RUN_DATE]" && git push)
