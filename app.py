@@ -9,8 +9,6 @@ import plotly.express as px
 st.set_page_config(page_title="TN Heat-Related Illness EBS & NIE Analytics", layout="wide")
 st.title("🌡️ Tamil Nadu Heat-Related Illness (HRI) Surveillance & Early Warning")
 st.caption("For TN DPH State/District Nodal Officers & ICMR–NIE Scientists | NCDC 2026, WHO Mass Gatherings & 3-Year Baseline (2024–2026)")
-last_sync = df_weather["last_updated_ist"].iloc[0] if not df_weather.empty and "last_updated_ist" in df_weather else datetime.now().strftime("%d-%b-%Y")
-st.info(f"📅 **Surveillance Report Date:** {datetime.now().strftime('%A, %d %B %Y')} | **Last Automated Sync:** {last_sync}")
 
 TN_GEOJSON_URL = "https://githubusercontent.com"
 
@@ -34,6 +32,9 @@ source_health = load_json("data/source_health.json")
 df_events = pd.DataFrame(events)
 df_weather = pd.DataFrame(weather)
 df_sources = pd.DataFrame(source_health)
+
+last_sync = df_weather["last_updated_ist"].iloc[0] if not df_weather.empty and "last_updated_ist" in df_weather else datetime.now().strftime("%d-%b-%Y")
+st.info(f"📅 **Surveillance Report Date:** {datetime.now().strftime('%A, %d %B %Y')} | **Last Automated Sync:** {last_sync}")
 
 col1, col2, col3, col4, col5 = st.columns(5)
 deaths = df_events[df_events["incident_category"] == "Suspected Heatstroke Death"]["count"].sum() if not df_events.empty else 0
