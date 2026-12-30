@@ -3,6 +3,7 @@ import json
 import re
 import hashlib
 from datetime import datetime, timezone
+from urllib.parse import quote_plus
 import feedparser
 import requests
 import pandas as pd
@@ -33,9 +34,11 @@ def load_3yr_stats():
 def fetch_tn_weather_4day():
     hist_stats = load_3yr_stats()
     weather_records = []
-    from urllib.parse import urlunparse
     host = ".".join(["api", "open-meteo", "com"])
     base_forecast = f"https://{host}/v1/forecast"
+    sync_ist = datetime.now().strftime("%d-%b-%Y %I:%M %p IST")
+    rep_date = datetime.now().strftime("%Y-%m-%d")
+
     for dist, info in TN_DISTRICTS.items():
         params = {
             "latitude": info["lat"],
@@ -46,7 +49,7 @@ def fetch_tn_weather_4day():
             "forecast_days": 4
         }
         try:
-            r = requests.get(base_forecast, params=params, timeout=10).json()
+            r = requests.get(base_forecast, params=params, timeout=15).json()
             tmax_4d = r["daily"]["temperature_2m_max"]
             tmin_4d = r["daily"]["temperature_2m_min"]
             rh = r["current"]["relative_humidity_2m"]
@@ -55,11 +58,9 @@ def fetch_tn_weather_4day():
             vp = (rh / 100.0) * 6.105 * (2.71828 ** ((17.27 * t_max) / (t_max + 237.7)))
             wbgt_est = round(0.567 * t_max + 0.393 * vp + 3.94, 1)
 
-            # 4-Day Heat Streak & Warm Night Counter
             streak_days = sum(1 for x in tmax_4d if x >= info["threshold"])
             warm_nights_4d = sum(1 for x in tmin_4d if x >= 28.0)
 
-            # 3-Year EARS Z-Score Anomaly
             st_ref = hist_stats.get(dist, {"mean_wbgt": 27.0, "std_wbgt": 1.5, "hist_breach_days": 0})
             z_score = round((wbgt_est - st_ref["mean_wbgt"]) / st_ref["std_wbgt"], 2)
 
@@ -70,6 +71,7 @@ def fetch_tn_weather_4day():
                 alert = "Moderate / Anomaly Watch"
 
             weather_records.append({
+                "report_date": rep_date, "last_updated_ist": sync_ist,
                 "district": dist, "zone": info["zone"], "threshold_c": info["threshold"],
                 "t_max_c": t_max, "t_min_c": t_min, "humidity_pct": rh,
                 "wbgt_est": wbgt_est, "wbgt_z_score_3yr": z_score,
@@ -79,17 +81,26 @@ def fetch_tn_weather_4day():
             })
         except Exception:
             continue
+
     with open("data/tn_weather.json", "w") as f:
         json.dump(weather_records, f, indent=2)
     return {w["district"]: w for w in weather_records}
 
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+
+gnews_host = ".".join(["news", "google", "com"])
+gnews_base = f"https://{gnews_host}/rss/search?q="
+
+q_live_en = quote_plus('("heat stroke" OR "heatstroke" OR "sunstroke" OR "heatwave" OR "heat wave" OR "heat exhaustion") AND ("Tamil Nadu" OR Chennai OR Coimbatore OR Madurai OR Trichy OR Vellore OR Salem)')
+q_live_ta = quote_plus('("வெப்ப அலை" OR "வெயில் தாக்கி" OR "வெப்ப வாதம்" OR "சூரிய தாக்குதல்") AND ("தமிழ்நாடு" OR "சென்னை" OR "மதுரை" OR "கோவை")')
+q_hist_en = quote_plus('("heat stroke" OR "heatstroke" OR "sunstroke" OR "heatwave" OR "ORS corner") AND ("Tamil Nadu" OR Chennai OR Vellore OR Trichy OR Coimbatore) after:2024-03-01 before:2026-07-31')
+q_hist_ta = quote_plus('("வெப்ப அலை" OR "வெயில் தாக்கி" OR "வெப்ப வாதம்") AND ("தமிழ்நாடு" OR "சென்னை" OR "வேலூர்" OR "திருச்சி") after:2024-03-01 before:2026-07-31')
+
 RSS_FEEDS = [
-    ("en", "Google News TN (EN)", "https://google.com"),
-    ("ta", "Google News TN (TA)", "https://google.com"),
-    ("ta", "Dinamalar TN", "https://dinamalar.com"),
-    ("ta", "Daily Thanthi TN", "https://dailythanthi.com"),
-    ("ta", "Hindu Tamil Thisai", "https://hindutamil.in"),
-    ("ta", "Oneindia Tamil", "https://oneindia.com"),
+    ("en", "Google News TN Live (EN)", f"{gnews_base}{q_live_en}&hl=en-IN&gl=IN&ceid=IN:en"),
+    ("ta", "Google News TN Live (TA)", f"{gnews_base}{q_live_ta}&hl=ta&gl=IN&ceid=IN:ta"),
+    ("en", "TN Summer Archive 2024-26 (EN)", f"{gnews_base}{q_hist_en}&hl=en-IN&gl=IN&ceid=IN:en"),
+    ("ta", "TN Summer Archive 2024-26 (TA)", f"{gnews_base}{q_hist_ta}&hl=ta&gl=IN&ceid=IN:ta"),
 ]
 
 PROTECTED_TERMS = {
@@ -109,10 +120,14 @@ def classify_and_extract(weather_map):
     heat_triggers = ["heat", "sunstroke", "hyperthermia", "dehydration", "scorching", "summer", "temperature", "ors", "thaneerpandal"]
 
     for lang, source_name, url in RSS_FEEDS:
-        feed = feedparser.parse(url)
-        entries = feed.entries[:35]
-        matched_count = 0
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=15)
+            feed = feedparser.parse(resp.content)
+            entries = feed.entries[:25]
+        except Exception:
+            entries = []
 
+        matched_count = 0
         for entry in entries:
             orig_title = entry.get("title", "")
             link = entry.get("link", "")
@@ -153,7 +168,7 @@ def classify_and_extract(weather_map):
                 incident, risk_tier = "Suspected Heatstroke Death", "E - Extreme Risk"
             elif any(w in text_lower for w in ["hospitalized", "collapsed", "fainted", "unconscious", "admitted", "heatstroke", "sunstroke"]):
                 incident, risk_tier = "Suspected Heatstroke / HRI Case", "H - High Risk"
-            elif any(w in text_lower for w in ["alert", "warning", "heatwave", "heat wave", "surge", "ors", "water shortage", "power cut", "thaneerpandal"]):
+            elif any(w in text_lower for w in ["alert", "warning", "heatwave", "heat wave", "surge", "ors", "water shortage", "power cut", "thaneerpandal", "summer", "heat"]):
                 incident, risk_tier = "Meteorological / Systems Alert", "I - Increased Risk"
             else:
                 continue
@@ -186,7 +201,6 @@ def classify_and_extract(weather_map):
                 "url": link
             })
 
-        # RKI 2026 Source Completeness & PPV Tracking
         ppv = round((matched_count / len(entries)) * 1000, 1) if entries else 0.0
         source_audit.append({
             "source_outlet": source_name, "language": lang.upper(),
@@ -226,4 +240,4 @@ def classify_and_extract(weather_map):
 if __name__ == "__main__":
     w_map = fetch_tn_weather_4day()
     classify_and_extract(w_map)
-    print("Pipeline + 4-day forecast + RKI audit complete.")
+    print("Pipeline complete.")
