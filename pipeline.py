@@ -39,6 +39,7 @@ def fetch_tn_weather_4day():
             "&current=temperature_2m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min"
             "&timezone=Asia%2FKolkata&forecast_days=4"
         )
+
         try:
             r = requests.get(url, timeout=10).json()
             tmax_4d = r["daily"]["temperature_2m_max"]
