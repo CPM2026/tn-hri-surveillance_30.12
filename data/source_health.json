@@ -1,0 +1,56 @@
+[
+  {
+    "source_outlet": "Google News TN (EN)",
+    "language": "EN",
+    "status": "INACTIVE (Check Feed)",
+    "articles_screened": 0,
+    "signals_captured": 0,
+    "ppv_per_1000": 0.0,
+    "last_checked_utc": "2026-12-30 17:49"
+  },
+  {
+    "source_outlet": "Google News TN (TA)",
+    "language": "TA",
+    "status": "INACTIVE (Check Feed)",
+    "articles_screened": 0,
+    "signals_captured": 0,
+    "ppv_per_1000": 0.0,
+    "last_checked_utc": "2026-12-30 17:49"
+  },
+  {
+    "source_outlet": "Dinamalar TN",
+    "language": "TA",
+    "status": "INACTIVE (Check Feed)",
+    "articles_screened": 0,
+    "signals_captured": 0,
+    "ppv_per_1000": 0.0,
+    "last_checked_utc": "2026-12-30 17:49"
+  },
+  {
+    "source_outlet": "Daily Thanthi TN",
+    "language": "TA",
+    "status": "INACTIVE (Check Feed)",
+    "articles_screened": 0,
+    "signals_captured": 0,
+    "ppv_per_1000": 0.0,
+    "last_checked_utc": "2026-12-30 17:49"
+  },
+  {
+    "source_outlet": "Hindu Tamil Thisai",
+    "language": "TA",
+    "status": "INACTIVE (Check Feed)",
+    "articles_screened": 0,
+    "signals_captured": 0,
+    "ppv_per_1000": 0.0,
+    "last_checked_utc": "2026-12-30 17:49"
+  },
+  {
+    "source_outlet": "Oneindia Tamil",
+    "language": "TA",
+    "status": "INACTIVE (Check Feed)",
+    "articles_screened": 0,
+    "signals_captured": 0,
+    "ppv_per_1000": 0.0,
+    "last_checked_utc": "2026-12-30 17:49"
+  }
+]
