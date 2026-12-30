@@ -33,15 +33,18 @@ def load_3yr_stats():
 def fetch_tn_weather_4day():
     hist_stats = load_3yr_stats()
     weather_records = []
+    base_forecast = "https://open-meteo.com" + "/v1/forecast"
     for dist, info in TN_DISTRICTS.items():
-        url = (
-            f"https://open-meteo.com{info['lat']}&longitude={info['lon']}"
-            "&current=temperature_2m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min"
-            "&timezone=Asia%2FKolkata&forecast_days=4"
-        )
-
+        params = {
+            "latitude": info["lat"],
+            "longitude": info["lon"],
+            "current": "temperature_2m,relative_humidity_2m",
+            "daily": "temperature_2m_max,temperature_2m_min",
+            "timezone": "Asia/Kolkata",
+            "forecast_days": 4
+        }
         try:
-            r = requests.get(url, timeout=10).json()
+            r = requests.get(base_forecast, params=params, timeout=10).json()
             tmax_4d = r["daily"]["temperature_2m_max"]
             tmin_4d = r["daily"]["temperature_2m_min"]
             rh = r["current"]["relative_humidity_2m"]
