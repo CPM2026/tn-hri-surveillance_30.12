@@ -5,6 +5,7 @@ import hashlib
 from datetime import datetime, timezone
 import feedparser
 import requests
+import pandas as pd
 from deep_translator import GoogleTranslator
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -13,7 +14,69 @@ from districts import TN_DISTRICTS, UHI_HOTSPOTS
 
 os.makedirs("data", exist_ok=True)
 
-# Curated High-PPV Tamil Nadu & Vernacular RSS Feeds (RKI Board Strategy)
+def load_3yr_stats():
+    path = "data/tn_weather_2024_2026.parquet"
+    if not os.path.exists(path):
+        return {}
+    df = pd.read_parquet(path)
+    today_doy = datetime.now().timetuple().tm_yday
+    window = df[(df["doy"] >= today_doy - 7) & (df["doy"] <= today_doy + 7)]
+    stats = {}
+    for dist, grp in window.groupby("district"):
+        stats[dist] = {
+            "mean_wbgt": round(grp["wbgt_est"].mean(), 2),
+            "std_wbgt": max(round(grp["wbgt_est"].std(), 2), 0.5),
+            "hist_breach_days": int(df[df["district"] == dist]["threshold_breach"].sum())
+        }
+    return stats
+
+def fetch_tn_weather_4day():
+    hist_stats = load_3yr_stats()
+    weather_records = []
+    for dist, info in TN_DISTRICTS.items():
+        url = (
+            f"https://open-meteo.com{info['lat']}&longitude={info['lon']}"
+            "&current=temperature_2m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min"
+            "&timezone=Asia%2FKolkata&forecast_days=4"
+        )
+        try:
+            r = requests.get(url, timeout=10).json()
+            tmax_4d = r["daily"]["temperature_2m_max"]
+            tmin_4d = r["daily"]["temperature_2m_min"]
+            rh = r["current"]["relative_humidity_2m"]
+
+            t_max, t_min = tmax_4d[0], tmin_4d[0]
+            vp = (rh / 100.0) * 6.105 * (2.71828 ** ((17.27 * t_max) / (t_max + 237.7)))
+            wbgt_est = round(0.567 * t_max + 0.393 * vp + 3.94, 1)
+
+            # 4-Day Heat Streak & Warm Night Counter
+            streak_days = sum(1 for x in tmax_4d if x >= info["threshold"])
+            warm_nights_4d = sum(1 for x in tmin_4d if x >= 28.0)
+
+            # 3-Year EARS Z-Score Anomaly
+            st_ref = hist_stats.get(dist, {"mean_wbgt": 27.0, "std_wbgt": 1.5, "hist_breach_days": 0})
+            z_score = round((wbgt_est - st_ref["mean_wbgt"]) / st_ref["std_wbgt"], 2)
+
+            alert = "Normal"
+            if t_max >= info["threshold"] or wbgt_est >= 30.0 or streak_days >= 3:
+                alert = "High / Heatwave Alert"
+            elif t_max >= (info["threshold"] - 2.0) or t_min >= 28.0 or z_score >= 2.0:
+                alert = "Moderate / Anomaly Watch"
+
+            weather_records.append({
+                "district": dist, "zone": info["zone"], "threshold_c": info["threshold"],
+                "t_max_c": t_max, "t_min_c": t_min, "humidity_pct": rh,
+                "wbgt_est": wbgt_est, "wbgt_z_score_3yr": z_score,
+                "forecast_4d_tmax": str(tmax_4d), "heat_streak_4d": streak_days,
+                "warm_nights_4d": warm_nights_4d, "breach_days_2024_2026": st_ref["hist_breach_days"],
+                "imd_rule_status": alert
+            })
+        except Exception:
+            continue
+    with open("data/tn_weather.json", "w") as f:
+        json.dump(weather_records, f, indent=2)
+    return {w["district"]: w for w in weather_records}
+
 RSS_FEEDS = [
     ("en", "Google News TN (EN)", "https://google.com"),
     ("ta", "Google News TN (TA)", "https://google.com"),
@@ -34,45 +97,17 @@ PROTECTED_TERMS = {
     "தண்ணீர் பந்தல்": "Thaneerpandal cooling kiosk",
 }
 
-def fetch_tn_weather():
-    weather_records = []
-    for dist, info in TN_DISTRICTS.items():
-        url = (
-            f"https://open-meteo.com{info['lat']}&longitude={info['lon']}"
-            "&current=temperature_2m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min"
-            "&timezone=Asia%2FKolkata&forecast_days=1"
-        )
-        try:
-            r = requests.get(url, timeout=10).json()
-            t_max = r["daily"]["temperature_2m_max"][0]
-            t_min = r["daily"]["temperature_2m_min"][0]
-            rh = r["current"]["relative_humidity_2m"]
-            vp = (rh / 100.0) * 6.105 * (2.71828 ** ((17.27 * t_max) / (t_max + 237.7)))
-            wbgt_est = round(0.567 * t_max + 0.393 * vp + 3.94, 1)
-            alert = "Normal"
-            if t_max >= info["threshold"] or wbgt_est >= 30.0:
-                alert = "High / Heatwave Alert"
-            elif t_max >= (info["threshold"] - 2.0) or t_min >= 28.0:
-                alert = "Moderate / Warm Night Watch"
-            weather_records.append({
-                "district": dist, "zone": info["zone"], "threshold_c": info["threshold"],
-                "t_max_c": t_max, "t_min_c": t_min, "humidity_pct": rh,
-                "wbgt_est": wbgt_est, "imd_rule_status": alert
-            })
-        except Exception:
-            continue
-    with open("data/tn_weather.json", "w") as f:
-        json.dump(weather_records, f, indent=2)
-    return {w["district"]: w for w in weather_records}
-
 def classify_and_extract(weather_map):
     translator = GoogleTranslator(source="ta", target="en")
-    raw_events = []
+    raw_events, source_audit = [], []
     heat_triggers = ["heat", "sunstroke", "hyperthermia", "dehydration", "scorching", "summer", "temperature", "ors", "thaneerpandal"]
 
     for lang, source_name, url in RSS_FEEDS:
         feed = feedparser.parse(url)
-        for entry in feed.entries[:35]:
+        entries = feed.entries[:35]
+        matched_count = 0
+
+        for entry in entries:
             orig_title = entry.get("title", "")
             link = entry.get("link", "")
             published = entry.get("published", datetime.now(timezone.utc).isoformat())
@@ -96,14 +131,12 @@ def classify_and_extract(weather_map):
             if any(np in text_lower for np in noise_phrases) and not any(w in text_lower for w in ["died", "death", "hospitalized", "collapsed", "alert"]):
                 continue
 
-            # 1. Check TNGCC UHI Hotspot Wards First (Backward Geo-Mapping)
             matched_district, uhi_ward = "Tamil Nadu (Statewide)", "None"
             for ward_key, (parent_dist, ward_label) in UHI_HOTSPOTS.items():
                 if re.search(rf"\b{ward_key}\b", text_lower):
                     matched_district, uhi_ward = parent_dist, ward_label
                     break
 
-            # 2. Fallback to 38 District Match
             if matched_district == "Tamil Nadu (Statewide)":
                 for dist, info in TN_DISTRICTS.items():
                     if any(re.search(rf"\b{alias}\b", text_lower) for alias in info["aliases"]):
@@ -119,6 +152,7 @@ def classify_and_extract(weather_map):
             else:
                 continue
 
+            matched_count += 1
             num_match = re.search(r"\b(\d+)\s+(?:people|persons|workers|died|dead|cases|hospitalized|fainted)", text_lower)
             count = int(num_match.group(1)) if num_match else 1
 
@@ -132,24 +166,28 @@ def classify_and_extract(weather_map):
             elif any(w in text_lower for w in ["festival", "temple", "rally", "crowd", "stadium", "pilgrim"]):
                 cohort = "Mass Gathering"
 
-            dist_weather = weather_map.get(matched_district, {})
+            dist_w = weather_map.get(matched_district, {})
+            conf = "High (IMD/WBGT Matched)" if dist_w.get("imd_rule_status", "Normal") != "Normal" else "Needs DNO Verification"
+
             raw_events.append({
                 "id": hashlib.md5(link.encode()).hexdigest()[:10],
-                "timestamp": published,
-                "source_outlet": source_name,
-                "source_lang": lang.upper(),
-                "original_headline": orig_title,
-                "english_normalized": en_text,
-                "district": matched_district,
-                "uhi_hotspot_ward": uhi_ward,
-                "incident_category": incident,
-                "count": count,
-                "vulnerable_cohort": cohort,
-                "who_risk_tier": risk_tier,
-                "district_tmax_c": dist_weather.get("t_max_c"),
-                "district_wbgt": dist_weather.get("wbgt_est"),
+                "timestamp": published, "source_outlet": source_name, "source_lang": lang.upper(),
+                "original_headline": orig_title, "english_normalized": en_text,
+                "district": matched_district, "uhi_hotspot_ward": uhi_ward,
+                "incident_category": incident, "count": count, "vulnerable_cohort": cohort,
+                "who_risk_tier": risk_tier, "confidence": conf,
+                "district_tmax_c": dist_w.get("t_max_c"), "district_wbgt": dist_w.get("wbgt_est"),
                 "url": link
             })
+
+        # RKI 2026 Source Completeness & PPV Tracking
+        ppv = round((matched_count / len(entries)) * 1000, 1) if entries else 0.0
+        source_audit.append({
+            "source_outlet": source_name, "language": lang.upper(),
+            "status": "ACTIVE" if len(entries) > 0 else "INACTIVE (Check Feed)",
+            "articles_screened": len(entries), "signals_captured": matched_count,
+            "ppv_per_1000": ppv, "last_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        })
 
     if len(raw_events) > 1:
         texts = [e["english_normalized"] for e in raw_events]
@@ -166,6 +204,8 @@ def classify_and_extract(weather_map):
             cluster = [raw_events[idx] for idx in comp]
             primary = cluster[0]
             primary["corroborating_sources"] = len(cluster)
+            if len(cluster) >= 2:
+                primary["confidence"] = "High (Multi-Source Corroborated)"
             deduped.append(primary)
     else:
         for e in raw_events:
@@ -174,8 +214,10 @@ def classify_and_extract(weather_map):
 
     with open("data/tn_hri_events.json", "w") as f:
         json.dump(deduped, f, indent=2)
+    with open("data/source_health.json", "w") as f:
+        json.dump(source_audit, f, indent=2)
 
 if __name__ == "__main__":
-    w_map = fetch_tn_weather()
+    w_map = fetch_tn_weather_4day()
     classify_and_extract(w_map)
-    print("Pipeline run complete.")
+    print("Pipeline + 4-day forecast + RKI audit complete.")
