@@ -53,14 +53,43 @@ if not df_events.empty:
     clusters = dist_deaths[dist_deaths > 5]
     if not clusters.empty:
         st.error(f"🚨 NCDC 24-HOUR CLUSTER TRIGGER (>5 Deaths): {', '.join(clusters.index)} — Initiate DNO Verbal Autopsy & DMTF Review!")
-
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab_news, tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "📰 Bilingual News Signals",
     "🗺️ Live GIS & 4-Day Streaks",
     "📈 3-Year Day-Wise Baseline (2024–2026)",
     "⚡ DNO Rapid Response & Verbal Autopsy",
     "🔬 NIE Epidemiological Audit (RKI)",
     "📥 NCDC IHIP 3(B) & 4(A) Export"
 ])
+
+with tab_news:
+    st.subheader("Live & 2024–2026 Tamil Nadu Heat-Health News Signals (Tamil → English Normalized)")
+    if df_events.empty:
+        st.info("No news signals captured yet. Click 'Run workflow' in GitHub Actions to fetch headlines.")
+    else:
+        f1, f2, f3, f4 = st.columns(4)
+        dist_sel = f1.multiselect("Filter District", options=sorted(df_events["district"].unique()))
+        cat_sel = f2.multiselect("Filter Incident Type", options=sorted(df_events["incident_category"].unique()))
+        lang_sel = f3.multiselect("Source Language", options=sorted(df_events["source_lang"].unique()))
+        uhi_only = f4.checkbox("UHI Hotspot Wards Only")
+
+        view = df_events.copy()
+        if dist_sel:
+            view = view[view["district"].isin(dist_sel)]
+        if cat_sel:
+            view = view[view["incident_category"].isin(cat_sel)]
+        if lang_sel:
+            view = view[view["source_lang"].isin(lang_sel)]
+        if uhi_only and "uhi_hotspot_ward" in view:
+            view = view[view["uhi_hotspot_ward"] != "None"]
+
+        show_cols = ["timestamp", "district", "uhi_hotspot_ward", "incident_category", "count", "vulnerable_cohort", "who_risk_tier", "english_normalized", "original_headline", "source_outlet", "url"]
+        st.dataframe(
+            view[[c for c in show_cols if c in view.columns]],
+            column_config={"url": st.column_config.LinkColumn("Read Article")},
+            use_container_width=True,
+            height=520
+        )
 
 with tab1:
     if df_weather.empty:
