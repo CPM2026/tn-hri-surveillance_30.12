@@ -6,16 +6,16 @@
     "articles_screened": 25,
     "signals_captured": 24,
     "ppv_per_1000": 960.0,
-    "last_checked_utc": "2026-12-31 04:28"
+    "last_checked_utc": "2026-12-31 13:42"
   },
   {
     "source_outlet": "Google News TN Live (TA)",
     "language": "TA",
     "status": "ACTIVE",
     "articles_screened": 25,
-    "signals_captured": 24,
-    "ppv_per_1000": 960.0,
-    "last_checked_utc": "2026-12-31 04:28"
+    "signals_captured": 23,
+    "ppv_per_1000": 920.0,
+    "last_checked_utc": "2026-12-31 13:43"
   },
   {
     "source_outlet": "TN Summer Archive 2024-26 (EN)",
@@ -24,7 +24,7 @@
     "articles_screened": 25,
     "signals_captured": 25,
     "ppv_per_1000": 1000.0,
-    "last_checked_utc": "2026-12-31 04:28"
+    "last_checked_utc": "2026-12-31 13:43"
   },
   {
     "source_outlet": "TN Summer Archive 2024-26 (TA)",
@@ -33,6 +33,6 @@
     "articles_screened": 25,
     "signals_captured": 24,
     "ppv_per_1000": 960.0,
-    "last_checked_utc": "2026-12-31 04:28"
+    "last_checked_utc": "2026-12-31 13:43"
   }
 ]
